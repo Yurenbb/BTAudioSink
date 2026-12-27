@@ -114,3 +114,55 @@ git push origin v1.3.3
 
 **CI 编译成功但最后 `Create release` 报权限错误？**
 到仓库网页 `Settings → Actions → General → Workflow permissions`，选 `Read and write permissions` 保存，再去 Actions 页面点失败任务的 `Re-run failed jobs`（不用重推标签）。
+
+## 7. 向原作者（upstream）提交 PR
+
+### 先分清自己的三类分支
+
+- **公开可见但互不干扰**：`origin`（你的 fork）是公开仓库，推上去的分支、Release 原作者都能查到，但他收不到通知、也改不了你的仓库；只有你发 PR 或 `@` 他，他才会收到提醒。
+- **`feat/xxx`（自己的功能/发版分支）**：允许包含个人发版内容（升版本号 `1.3.2`、个人 `RELEASE_NOTES_*.md`、本手册 `docs/GIT_WORKFLOW.md`），例如当前的 `feat/playback-output`（`cbd4b0f`）。**不要直接把这种分支发给上游**。
+- **`pr/xxx`（专门给上游提 PR 的干净分支）**：从 `upstream/main` 切出来，只放功能代码、文案同步和 README 截图，**不带**版本号改动、个人发布说明和本手册。
+- **`main`（自己 fork 的主干）**：保持干净，方便合并上游更新；上游合并你的 PR 后把 `main` 同步回来即可。
+
+### 一次性操作流程（以 `59d2e89` 挑到 `pr/playback-output` 为例）
+
+在 `feat/playback-output` 提交好个人文件后再做下面的操作（每次切分支前先确认 `git status` 是干净的）：
+
+```powershell
+# 1. 从上游最新 main 切出干净的 PR 分支
+git fetch upstream
+git switch -c pr/xxx upstream/main
+
+# 2. 挑出功能提交的改动，先不提交（多个 commit 就多写几次哈希）
+git cherry-pick --no-commit <功能commit哈希>
+
+# 3. 还原个人发版文件，去掉个人发布说明和手册（如果这次 cherry-pick 带进来了才执行对应行）
+git restore --source=HEAD --staged --worktree BTAudioSink.csproj installer/BTAudioSink.iss
+git restore --staged RELEASE_NOTES_xxx.md
+Remove-Item RELEASE_NOTES_xxx.md -ErrorAction SilentlyContinue
+git rm -r --cached docs/GIT_WORKFLOW.md 2>$null
+Remove-Item docs/GIT_WORKFLOW.md -ErrorAction SilentlyContinue
+
+# 4. 检查 git status 里只剩功能相关文件后，立刻提交并推送（提交前不要切走分支）
+git status --short
+git commit -m "Add ...（英文一句话说明功能）"
+git push -u origin pr/xxx
+```
+
+> 提示：Git 会自动把当前分支的文件恢复完整——以后切回 `feat/playback-output`（执行 `git switch feat/playback-output`），个人版本号、`RELEASE_NOTES_v1.3.2.md` 和本手册都会原样回来，不受 `pr/xxx` 分支影响。
+
+### 网页创建 PR 与后续跟进
+
+1. 浏览器打开（`分支名` 换成 `pr/xxx`）：
+   `https://github.com/lonelifox/BTAudioSink/compare/main...Yurenbb:BTAudioSink:分支名?expand=1`
+2. 核对四个框：`base repository` 选 `lonelifox/BTAudioSink`（`main`），`head repository` 选 `Yurenbb/BTAudioSink`（`pr/xxx`）。
+3. 标题用英文简短说明，正文写清「新增/改了什么、修复了什么、有无新依赖、跑了哪些测试」（`Loc.cs` 双语和 `_ui_preview` 必须同步通过检查），拖入新界面截图更直观，最后点 `Create pull request`。
+4. **作者要求修改**：切到该 `pr/xxx` 分支继续改代码，`git commit` 后 `git push`，PR 页面会自动更新，不用重开。
+5. **作者合并后同步回自己仓库**：
+   ```powershell
+   git fetch upstream
+   git switch main
+   git merge upstream/main
+   git push origin main
+   ```
+   之后基于上游合并后的代码发自己 fork 的新 Release 时，再从最新 `main` 新建自己的 `feat/xxx` 分支加版本号和发布说明即可。
